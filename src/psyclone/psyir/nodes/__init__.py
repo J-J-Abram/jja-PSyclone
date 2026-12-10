@@ -70,6 +70,7 @@ from psyclone.psyir.nodes.omp_directives import (
     OMPTeamsDistributeParallelDoDirective, OMPAtomicDirective,
     OMPSimdDirective, OMPTeamsLoopDirective, OMPBarrierDirective,
     OMPCriticalDirective)
+from psyclone.psyir.nodes.kokkos_directives import KokkosParallelForDirective
 from psyclone.psyir.nodes.unknown_directive import UnknownDirective
 from psyclone.psyir.nodes.clause import Clause, OperatorClause
 from psyclone.psyir.nodes.omp_clauses import (
@@ -167,6 +168,7 @@ __all__ = [
         'OMPSimdDirective',
         'OMPTeamsDistributeParallelDoDirective',
         'OMPTeamsLoopDirective',
+        'KokkosParallelForDirective',
         'UnknownDirective',
         'OMPCriticalDirective',
         # OMP Clause Nodes

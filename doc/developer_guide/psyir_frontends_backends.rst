@@ -295,11 +295,12 @@ instance::
 Available back-ends
 -------------------
 
-Currently, there are two back-ends capable of generating Kernel
+Currently, there are three back-ends capable of generating Kernel
 code (a KernelSchedule with all its children), these are:
 
 - `FortranWriter()` in `psyclone.psyir.backend.fortran`
 - `OpenCLWriter()` in `psyclone.psyir.backend.opencl`
+- `KokkosWriter()` in `psyclone.psyir.backend.kokkos` (experimental)
 
 Additionally, there are two partially-implemented back-ends
 
@@ -307,6 +308,38 @@ Additionally, there are two partially-implemented back-ends
   partial PSyIR expressions.
 - `SIRWriter()` in `psyclone.psyir.backend.sir` which can generate
   valid SIR from simple Fortran code conforming to the NEMO API.
+
+Kokkos back-end
++++++++++++++++
+
+The ``KokkosWriter`` extends the C back-end to generate C++ that uses
+Kokkos. A loop (or perfectly-nested loops) is marked for parallel
+execution with the
+:py:class:`psyclone.psyir.transformations.KokkosParallelLoopTrans`
+transformation, which wraps it in a
+:py:class:`psyclone.psyir.nodes.KokkosParallelForDirective`. Kokkos is not
+directive-based, so this node is only a marker in the PSyIR: the
+``KokkosWriter`` turns it into a ``Kokkos::parallel_for`` call (using a
+``Kokkos::RangePolicy`` or, if loops have been collapsed, a
+``Kokkos::MDRangePolicy``) with the loop body as a lambda. When the
+Fortran back-end encounters the node it outputs a ``!$kokkos`` comment.
+
+The back-end has the following limitations:
+
+- only a ``Routine`` (and a ``FileContainer`` holding routines) can be
+  generated and the generated function must be called from C++ code
+  that has initialised Kokkos. There is not yet any generation of the
+  Fortran-side interface or of the data movement between host and device.
+- arrays are only supported as routine arguments (as ``Kokkos::View``
+  objects with ``Kokkos::LayoutLeft`` to match the Fortran layout) and
+  must have a lower bound of 1.
+- scalar arguments are passed by value so must not be written.
+- parallel loops must have a step of 1 and reductions, first-private
+  variables and variables needing synchronisation are not supported.
+- real variables are assumed to be double precision unless they have a
+  precision of 4 bytes, as in the OpenCL back-end.
+- it is limited to the PSyIR that the C back-end can handle (e.g. no
+  ``CodeBlock`` nodes or derived types).
 
 SIR back-end
 ++++++++++++

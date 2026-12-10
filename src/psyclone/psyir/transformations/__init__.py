@@ -57,6 +57,8 @@ from psyclone.psyir.transformations.loop_fuse_trans import LoopFuseTrans
 from psyclone.psyir.transformations.loop_swap_trans import LoopSwapTrans
 from psyclone.psyir.transformations.loop_tiling_trans \
     import LoopTilingTrans
+from psyclone.psyir.transformations.kokkos_parallel_loop_trans import (
+    KokkosParallelLoopTrans)
 from psyclone.psyir.transformations.loop_trans import LoopTrans
 from psyclone.psyir.transformations.value_range_check_trans import (
     ValueRangeCheckTrans)
@@ -142,6 +144,7 @@ __all__ = [
     "Min2CodeTrans",
     "Sign2CodeTrans",
     "Sum2LoopTrans",
+    "KokkosParallelLoopTrans",
     "LoopFuseTrans",
     "LoopSwapTrans",
     "LoopTilingTrans",
