@@ -1,3 +1,7 @@
+   40) Adds minimal support for offloading loops to GPUs using Kokkos:
+   KokkosLoopTrans, KokkosParallelForDirective and a KokkosWriter backend
+   that generates C++ with Kokkos::parallel_for.
+
    39) #3694 Update integration tests to use LFRic v3.3.
 
    38) #3710 for #3709. Fix MaxiamlOMPParallelRegion bug.

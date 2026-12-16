@@ -64,6 +64,7 @@ from psyclone.psyir.transformations.maximal_region_trans import (
     MaximalRegionTrans)
 from psyclone.psyir.transformations.omp_critical_trans import (
     OMPCriticalTrans)
+from psyclone.psyir.transformations.kokkos_loop_trans import KokkosLoopTrans
 from psyclone.psyir.transformations.omp_loop_trans import OMPLoopTrans
 from psyclone.psyir.transformations.omp_minimise_sync_trans import \
     OMPMinimiseSyncTrans
@@ -149,6 +150,7 @@ __all__ = [
     "Maxval2LoopTrans",
     "Minval2LoopTrans",
     "OMPCPURoutineTrans"
+    "KokkosLoopTrans",
     "OMPLoopTrans",
     "OMPMinimiseSyncTrans",
     "OMPTargetTrans",

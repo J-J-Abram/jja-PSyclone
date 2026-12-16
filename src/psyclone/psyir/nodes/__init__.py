@@ -61,6 +61,7 @@ from psyclone.psyir.nodes.acc_directives import (
     ACCParallelDirective, ACCKernelsDirective, ACCDataDirective,
     ACCUpdateDirective, ACCStandaloneDirective, ACCRegionDirective,
     ACCRoutineDirective, ACCAtomicDirective, ACCWaitDirective)
+from psyclone.psyir.nodes.kokkos_directives import KokkosParallelForDirective
 from psyclone.psyir.nodes.omp_directives import (
     OMPDirective, OMPDoDirective, OMPParallelDirective,
     OMPParallelDoDirective, OMPSingleDirective, OMPMasterDirective,
@@ -162,6 +163,7 @@ __all__ = [
         'OMPParallelDoDirective',
         'OMPTaskwaitDirective',
         'OMPTargetDirective',
+        'KokkosParallelForDirective',
         'OMPLoopDirective',
         'OMPDeclareTargetDirective',
         'OMPSimdDirective',
