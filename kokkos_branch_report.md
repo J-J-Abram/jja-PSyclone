@@ -79,7 +79,7 @@ classDiagram
 
 | PSyIR / Fortran | C++ output |
 |---|---|
-| Array argument | `Kokkos::View<T*..., Kokkos::LayoutLeft>`. `LayoutLeft` matches Fortran column-major order, and `intent(in)` gives `const T`. |
+| Array argument | `Kokkos::View<T*..., Kokkos::LayoutLeft, Kokkos::MemoryTraits<Kokkos::Unmanaged>>`. `LayoutLeft` matches Fortran column-major order, `intent(in)` gives `const T`, and `Unmanaged` means the View wraps caller-owned memory without owning or reference-counting it. |
 | Scalar argument | Passed by value. |
 | Array index `a(i,j)` | `a(i - 1, j - 1)`. Kokkos is 0-based and PSyIR is 1-based. |
 | Single parallel loop | `Kokkos::RangePolicy<>(start, stop + 1)`. |
@@ -95,8 +95,8 @@ Example (taken from `test_kokkos_writer_parallel_for_1d`):
 #include <Kokkos_Core.hpp>
 
 void my_sub(
-  Kokkos::View<double*, Kokkos::LayoutLeft> a,
-  Kokkos::View<const double*, Kokkos::LayoutLeft> b,
+  Kokkos::View<double*, Kokkos::LayoutLeft, Kokkos::MemoryTraits<Kokkos::Unmanaged>> a,
+  Kokkos::View<const double*, Kokkos::LayoutLeft, Kokkos::MemoryTraits<Kokkos::Unmanaged>> b,
   int n
 ) {
   Kokkos::parallel_for("my_sub",

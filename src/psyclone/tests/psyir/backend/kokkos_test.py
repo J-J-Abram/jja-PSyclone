@@ -73,7 +73,7 @@ def test_kokkos_writer_gen_declaration_scalars():
 
 
 def test_kokkos_writer_gen_declaration_arrays():
-    '''Tests the declaration of array symbols as Kokkos Views.'''
+    '''Tests the declaration of array symbols as unmanaged Kokkos Views.'''
     writer = KokkosWriter()
     array_type = ArrayType(ScalarType.real_type(), [2, 3])
     # Arguments that are only read are declared const.
@@ -81,19 +81,22 @@ def test_kokkos_writer_gen_declaration_arrays():
                         interface=ArgumentInterface(
                             ArgumentInterface.Access.READ))
     assert writer.gen_declaration(symbol) == (
-        "Kokkos::View<const double**, Kokkos::LayoutLeft> a")
+        "Kokkos::View<const double**, Kokkos::LayoutLeft, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a")
     symbol = DataSymbol("a", array_type,
                         interface=ArgumentInterface(
                             ArgumentInterface.Access.READWRITE))
     assert writer.gen_declaration(symbol) == (
-        "Kokkos::View<double**, Kokkos::LayoutLeft> a")
+        "Kokkos::View<double**, Kokkos::LayoutLeft, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a")
     # Arrays of unknown size are also supported.
     symbol = DataSymbol("a", ArrayType(ScalarType.integer_type(),
                                        [ArrayType.Extent.ATTRIBUTE]),
                         interface=ArgumentInterface(
                             ArgumentInterface.Access.UNKNOWN))
     assert writer.gen_declaration(symbol) == (
-        "Kokkos::View<int*, Kokkos::LayoutLeft> a")
+        "Kokkos::View<int*, Kokkos::LayoutLeft, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a")
 
 
 def test_kokkos_writer_gen_declaration_array_errors():
@@ -204,8 +207,10 @@ def test_kokkos_writer_parallel_for_1d(fortran_reader):
         "#include <Kokkos_Core.hpp>\n"
         "\n"
         "void my_sub(\n"
-        "  Kokkos::View<double*, Kokkos::LayoutLeft> a,\n"
-        "  Kokkos::View<const double*, Kokkos::LayoutLeft> b,\n"
+        "  Kokkos::View<double*, Kokkos::LayoutLeft, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a,\n"
+        "  Kokkos::View<const double*, Kokkos::LayoutLeft, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> b,\n"
         "  int n\n"
         ") {\n"
         "  Kokkos::parallel_for(\"my_sub\",\n"

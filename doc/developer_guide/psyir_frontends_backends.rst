@@ -330,9 +330,10 @@ The back-end has the following limitations:
   generated and the generated function must be called from C++ code
   that has initialised Kokkos. There is not yet any generation of the
   Fortran-side interface or of the data movement between host and device.
-- arrays are only supported as routine arguments (as ``Kokkos::View``
-  objects with ``Kokkos::LayoutLeft`` to match the Fortran layout) and
-  must have a lower bound of 1.
+- arrays are only supported as routine arguments (as unmanaged
+  ``Kokkos::View`` objects, i.e. using
+  ``Kokkos::MemoryTraits<Kokkos::Unmanaged>``, with ``Kokkos::LayoutLeft``
+  to match the Fortran layout) and must have a lower bound of 1.
 - scalar arguments are passed by value so must not be written.
 - parallel loops must have a step of 1 and reductions, first-private
   variables and variables needing synchronisation are not supported.

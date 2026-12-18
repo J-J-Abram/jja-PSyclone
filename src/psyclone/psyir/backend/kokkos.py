@@ -12,8 +12,10 @@ that the C backend can handle.
 The following assumptions are made about the generated code:
 
 * Arrays are only supported as routine arguments, where they are
-  represented as ``Kokkos::View`` objects with ``Kokkos::LayoutLeft`` (so
-  that they have the same memory layout as Fortran arrays).
+  represented as unmanaged ``Kokkos::View`` objects (using
+  ``Kokkos::MemoryTraits<Kokkos::Unmanaged>``, so the View neither owns nor
+  reference-counts the memory) with ``Kokkos::LayoutLeft`` (so that they
+  have the same memory layout as Fortran arrays).
 * All array dimensions have a lower bound of 1 (the generated code
   subtracts one from every array index).
 * All real variables without an explicit precision of 4 bytes are 64-bit
@@ -99,8 +101,8 @@ class KokkosWriter(CWriter):
 
     def gen_declaration(self, symbol: DataSymbol) -> str:
         '''Generates the C++ declaration of the symbol. Arrays are declared
-        as ``Kokkos::View`` objects (which are only supported for routine
-        arguments), while scalars are declared by value.
+        as unmanaged ``Kokkos::View`` objects (which are only supported for
+        routine arguments), while scalars are declared by value.
 
         :param symbol: the symbol to declare.
 
@@ -151,8 +153,8 @@ class KokkosWriter(CWriter):
                 symbol.interface.access == ArgumentInterface.Access.READ):
             element = f"const {element}"
         rank = "*" * len(datatype.shape)
-        return (f"Kokkos::View<{element}{rank}, Kokkos::LayoutLeft> "
-                f"{symbol.name}")
+        return (f"Kokkos::View<{element}{rank}, Kokkos::LayoutLeft, "
+                f"Kokkos::MemoryTraits<Kokkos::Unmanaged>> {symbol.name}")
 
     def loop_node(self, node: Loop) -> str:
         '''Generates a serial C++ for loop. The loop variable is declared in
