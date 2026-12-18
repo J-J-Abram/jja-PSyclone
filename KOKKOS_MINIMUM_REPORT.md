@@ -22,9 +22,11 @@ that were added. Everything else is reused.
 
 > **Verification status.** 17 new unit tests pass with 100% coverage of the new
 > modules, `ruff` is clean and the transformation's doctest passes. The
-> generated C++ has **not** been compiled against Kokkos (no compiler or Kokkos
-> was available, and a compile check I attempted was blocked). Treat the
-> output as checked against expected text, not against a compiler.
+> unmanaged `Kokkos::View` output was re-checked the same way, after switching
+> from hand-flattened pointers. The generated C++ has **not** been compiled
+> against Kokkos (no compiler or Kokkos was available, and a compile check I
+> attempted was blocked). Treat the output as checked against expected text,
+> not against a compiler.
 
 ## What was done
 
@@ -50,12 +52,12 @@ flowchart LR
 |------|--------|------------------|
 | `psyir/nodes/kokkos_directives.py` | new: `KokkosParallelForDirective` | 141 |
 | `psyir/transformations/kokkos_loop_trans.py` | new: `KokkosLoopTrans` | 107 |
-| `psyir/backend/kokkos.py` | new: `KokkosWriter` | 175 |
+| `psyir/backend/kokkos.py` | new: `KokkosWriter` | 197 |
 | `psyir/nodes/__init__.py`, `psyir/transformations/__init__.py` | 1 import + 1 export each | 4 |
 | `changelog` | one entry | 4 |
 
 Line counts include docstrings, which the style guide requires. There are also
-three test files (375 lines), which the style guide requires for all new code.
+three test files (387 lines), which the style guide requires for all new code.
 
 ### How the new classes fit into the existing hierarchy
 
@@ -107,12 +109,13 @@ flowchart TB
     end
     subgraph OUT["C++ output"]
         O1["#include &lt;Kokkos_Core.hpp&gt;"]
-        O2["void sub(double* a, int aLEN1, int aLEN2, ...)"]
+        O2["void sub(double* a_ptr, int aLEN1, int aLEN2, ...)"]
+        O2b["unmanaged Kokkos::View a(a_ptr, aLEN1, aLEN2)"]
         O3["Kokkos::parallel_for(label,<br/>MDRangePolicy Rank2 Left,<br/>KOKKOS_LAMBDA(const int i, const int j))"]
-        O4["a[(i-1) + (j-1)*aLEN1] = ..."]
+        O4["a(i-1, j-1) = ..."]
         O5["Kokkos::fence()"]
     end
-    L1 --> O1 --> O2 --> O3 --> O4 --> O5
+    L1 --> O1 --> O2 --> O2b --> O3 --> O4 --> O5
 ```
 
 Design decisions inside the writer, each needed for correct output:
@@ -122,7 +125,8 @@ Design decisions inside the writer, each needed for correct output:
 | Loops listed innermost first, with `Iterate::Left` | Fortran is column-major, so the first index must vary fastest. This gives coalesced GPU access. |
 | `RangePolicy` for one loop, `MDRangePolicy` for 2 to 6 | Kokkos does not allow an `MDRangePolicy` of rank 1, and caps the rank at 6. |
 | `stop + 1` as the end bound | Fortran loop bounds are inclusive, Kokkos ranges are exclusive. |
-| `(index - 1)` in array subscripts | PSyIR keeps Fortran's 1-based indices, but C++ arrays are 0-based. |
+| `(index - 1)` in array subscripts | PSyIR keeps Fortran's 1-based indices, but Kokkos views are 0-based. |
+| Each array argument wrapped in an **unmanaged** `Kokkos::View` with `LayoutLeft` | See "Memory management" below. |
 | `Kokkos::fence()` after each region | `parallel_for` is asynchronous on a GPU. Without it, later host code could read stale data. |
 | Private scalars declared inside the lambda | `KOKKOS_LAMBDA` captures by value, so a captured scalar cannot be assigned to. |
 | `__restrict__` instead of `restrict` | `restrict` is not valid C++. |
@@ -175,7 +179,7 @@ flowchart TD
 | Not added | Why leaving it out is safe |
 |-----------|----------------------------|
 | A `psyclone` command-line option to emit C++ | Scripts can call `KokkosWriter` directly. This was the option chosen at the start. It avoids touching `generator.py`, which is Fortran-only today. |
-| Kokkos data management (`Kokkos::View`, deep copies, host/device mirrors) | The writer assumes memory the GPU can access. That is a larger design question than offloading loops. |
+| Managed Kokkos data (allocating `Kokkos::View`s, deep copies, host/device mirrors) | The writer only wraps memory the caller already owns and assumes the GPU can access it. Allocation and transfer are a larger design question than offloading loops. |
 | Reductions (`parallel_reduce`) | `ParallelLoopTrans` already rejects reductions unless asked, so they fail cleanly instead of being mishandled. |
 | Kokkos-specific tuning (team policies, tiling) | Not needed for correct GPU offload. |
 | User guide pages, example scripts | Not required for functionality. The classes have docstrings and a doctest. |
@@ -190,11 +194,35 @@ flowchart TD
 - It is **not** minimum in capability. The limitations below follow from keeping
   the change small.
 
+## Memory management
+
+Before this change the writer did not use `Kokkos::View` at all: arrays were raw
+pointers that were flattened by hand (`a[(i-1) + (j-1)*aLEN1]`). That was
+unmanaged in effect, but not expressed in Kokkos. It is now explicit:
+
+- Each array argument `a` is passed as `a_ptr` plus its extents, and wrapped at
+  the top of the function in
+  `Kokkos::View<double**, Kokkos::LayoutLeft, Kokkos::DefaultExecutionSpace::memory_space, Kokkos::MemoryTraits<Kokkos::Unmanaged>> a(a_ptr, aLEN1, aLEN2);`
+- **Unmanaged** means Kokkos never allocates, reference-counts or frees the
+  memory. The caller owns it, so no allocation, deallocation or deep copy is
+  generated. A managed view would allocate its own memory, which would not match
+  Fortran arrays that already exist in the caller.
+- `LayoutLeft` is column-major, as in Fortran, so `a(i - 1, j - 1)` addresses the
+  same element as the Fortran `a(i, j)` and the `Iterate::Left` ordering still
+  gives coalesced access.
+- The memory space is `DefaultExecutionSpace::memory_space`, so `a_ptr` must
+  point to memory in that space (for example a `Kokkos::View`'s `data()`, or
+  unified memory). This is the same assumption as before, now written in the
+  generated code.
+- The views are captured by value in the `KOKKOS_LAMBDA`, which is cheap for
+  unmanaged views because there is no reference count to update.
+
 ## Limitations
 
-- Arrays are flattened pointers with a lower bound of 1, in memory the GPU can
+- Arrays are passed as pointers with a lower bound of 1, in memory the GPU can
   access (for example a `Kokkos::View`'s `data()`). The extents are passed as
-  extra `int aLENn` arguments.
+  extra `int aLENn` arguments. Kokkos limits views to rank 8; the writer does
+  not check this.
 - Scalar arguments must be `intent(in)`. Local arrays are rejected.
 - All reals become `double`, as in the existing `CWriter`.
 - Loops must have a step of 1. Reductions and scalars needing `firstprivate`

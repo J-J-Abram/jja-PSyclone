@@ -10,7 +10,7 @@ any KokkosParallelForDirective into a Kokkos::parallel_for.
 
 '''
 
-from psyclone.psyir.backend.c import CWriter
+from psyclone.psyir.backend.c import CWriter, TYPE_MAP_TO_C
 from psyclone.psyir.backend.visitor import VisitorError
 from psyclone.psyir.nodes import (
     KokkosParallelForDirective, Node, Routine, Schedule)
@@ -24,11 +24,18 @@ class KokkosWriter(CWriter):
 
     The generated code makes the following assumptions:
 
-    - arrays are passed as flattened pointers to memory that is accessible
-      from the Kokkos default execution space (e.g. the ``data()`` of a
+    - arrays are passed as pointers to memory that is accessible from the
+      Kokkos default execution space (e.g. the ``data()`` of a
       ``Kokkos::View``) and have a lower bound of 1 in every dimension.
       The extent of each dimension ``n`` of an array ``a`` is passed in
-      an extra ``int aLENn`` argument which follows the array;
+      an extra ``int aLENn`` argument which follows the pointer, which is
+      named ``a_ptr``;
+    - at the start of the function each array argument is wrapped in an
+      *unmanaged* ``Kokkos::View``
+      (``Kokkos::MemoryTraits<Kokkos::Unmanaged>``) named ``a`` with a
+      ``Kokkos::LayoutLeft`` layout (as in Fortran). Kokkos therefore never
+      allocates, reference-counts or frees the memory, which remains owned
+      by the caller;
     - scalar arguments are passed by value and so must be intent(in);
     - local variables must be scalars;
     - as in the CWriter, all reals are mapped to ``double``.
@@ -36,16 +43,27 @@ class KokkosWriter(CWriter):
     :param kwargs: additional keyword arguments provided to the super class.
 
     '''
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        # The elements of a Kokkos::View are accessed with a(i, j).
+        self._array_parenthesis = ("(", ")")
+
     def gen_declaration(self, symbol: DataSymbol) -> str:
         '''
         :param symbol: the symbol to declare.
 
-        :returns: the C++ declaration of the given symbol.
+        :returns: the C++ declaration of the given symbol. For an array
+            this is an unmanaged Kokkos::View with the name of the symbol.
 
         '''
-        # 'restrict' is not C++, but compilers support '__restrict__'.
-        return super().gen_declaration(symbol).replace(
-            "* restrict ", "* __restrict__ ")
+        declaration = super().gen_declaration(symbol)
+        if not symbol.is_array:
+            return declaration
+        ctype = TYPE_MAP_TO_C[symbol.datatype.intrinsic]
+        stars = "*" * len(symbol.shape)
+        return (f"Kokkos::View<{ctype}{stars}, Kokkos::LayoutLeft, "
+                f"Kokkos::DefaultExecutionSpace::memory_space, "
+                f"Kokkos::MemoryTraits<Kokkos::Unmanaged>> {symbol.name}")
 
     def gen_indices(self, indices: list[Node],
                     var_name: str | None = None) -> list[str]:
@@ -54,18 +72,10 @@ class KokkosWriter(CWriter):
             array access.
         :param var_name: the name of the array being accessed.
 
-        :returns: the (single) flattened, zero-based, column-major index
-            into the array.
+        :returns: the zero-based index for each dimension of the array.
 
         '''
-        summands = []
-        stride = ""
-        for dimension, child in enumerate(indices, start=1):
-            term = f"({self._visit(child)} - 1)"
-            summands.append(f"{term} * {stride}" if stride else term)
-            extent = f"{var_name}LEN{dimension}"
-            stride = f"{stride} * {extent}" if stride else extent
-        return [" + ".join(summands)]
+        return [f"{self._visit(child)} - 1" for child in indices]
 
     def filecontainer_node(self, node: Node) -> str:
         '''
@@ -91,20 +101,32 @@ class KokkosWriter(CWriter):
         '''
         symtab = node.symbol_table
         arguments = []
+        views = []
         for symbol in symtab.argument_list:
-            arguments.append(self.gen_declaration(symbol))
             if symbol.is_array:
-                # Pass the extent of each dimension (see gen_indices).
-                for dim in range(1, len(symbol.shape) + 1):
-                    arguments.append(f"int {symbol.name}LEN{dim}")
-            elif symbol.interface.access != ArgumentInterface.Access.READ:
-                raise VisitorError(
-                    f"Cannot generate Kokkos code for routine '{node.name}' "
-                    f"because scalar argument '{symbol.name}' is not "
-                    f"intent(in) and scalars are passed by value.")
+                # The array is passed as a pointer followed by the extent of
+                # each dimension, which are then wrapped in an unmanaged View.
+                pointer = f"{symbol.name}_ptr"
+                extents = [f"{symbol.name}LEN{dim}"
+                           for dim in range(1, len(symbol.shape) + 1)]
+                ctype = TYPE_MAP_TO_C[symbol.datatype.intrinsic]
+                arguments.append(f"{ctype} * __restrict__ {pointer}")
+                arguments.extend(f"int {extent}" for extent in extents)
+                views.append(f"{self.gen_declaration(symbol)}"
+                             f"({', '.join([pointer] + extents)});\n")
+            else:
+                arguments.append(self.gen_declaration(symbol))
+                if symbol.interface.access != ArgumentInterface.Access.READ:
+                    raise VisitorError(
+                        f"Cannot generate Kokkos code for routine "
+                        f"'{node.name}' because scalar argument "
+                        f"'{symbol.name}' is not intent(in) and scalars are "
+                        f"passed by value.")
 
         code = f"{self._nindent}void {node.name}({', '.join(arguments)}){{\n"
         self._depth += 1
+        for view in views:
+            code += f"{self._nindent}{view}"
         for symbol in symtab.automatic_datasymbols:
             if symbol.is_array:
                 raise VisitorError(

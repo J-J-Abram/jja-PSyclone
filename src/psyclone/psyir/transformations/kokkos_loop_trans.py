@@ -50,12 +50,18 @@ class KokkosLoopTrans(ParallelLoopTrans):
     >>> print(KokkosWriter()(psyir))
     #include <Kokkos_Core.hpp>
     <BLANKLINE>
-    void add(double * __restrict__ a, int aLEN1, double * __restrict__ b, \
-int bLEN1, int n){
+    void add(double * __restrict__ a_ptr, int aLEN1, \
+double * __restrict__ b_ptr, int bLEN1, int n){
+      Kokkos::View<double*, Kokkos::LayoutLeft, \
+Kokkos::DefaultExecutionSpace::memory_space, \
+Kokkos::MemoryTraits<Kokkos::Unmanaged>> a(a_ptr, aLEN1);
+      Kokkos::View<double*, Kokkos::LayoutLeft, \
+Kokkos::DefaultExecutionSpace::memory_space, \
+Kokkos::MemoryTraits<Kokkos::Unmanaged>> b(b_ptr, bLEN1);
       int i;
       Kokkos::parallel_for("add", Kokkos::RangePolicy<>(1, n + 1), \
 KOKKOS_LAMBDA(const int i) {
-        a[(i - 1)] = (a[(i - 1)] + b[(i - 1)]);
+        a(i - 1) = (a(i - 1) + b(i - 1));
       });
       Kokkos::fence();
     }

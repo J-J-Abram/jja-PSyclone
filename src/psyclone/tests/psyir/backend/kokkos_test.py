@@ -27,10 +27,16 @@ def test_kokkos_writer_gen_declaration_and_indices(fortran_reader):
     ''')
     writer = KokkosWriter()
     symbol = psyir.children[0].symbol_table.lookup("a")
-    assert writer.gen_declaration(symbol) == "double * __restrict__ a"
+    # An array is declared as an unmanaged, column-major View.
+    assert writer.gen_declaration(symbol) == (
+        "Kokkos::View<double***, Kokkos::LayoutLeft, "
+        "Kokkos::DefaultExecutionSpace::memory_space, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a")
+    # A scalar keeps its normal C declaration.
+    assert writer.gen_declaration(
+        psyir.children[0].symbol_table.lookup("n")) == "int n"
     code = writer(psyir)
-    assert ("a[(1 - 1) + (n - 1) * aLEN1 + (3 - 1) * aLEN1 * aLEN2] = 1.0;"
-            in code)
+    assert "a(1 - 1,n - 1,3 - 1) = 1.0;" in code
 
 
 def test_kokkos_writer_routine(fortran_reader):
@@ -49,11 +55,17 @@ def test_kokkos_writer_routine(fortran_reader):
     code = KokkosWriter()(psyir)
     assert code == (
         "#include <Kokkos_Core.hpp>\n\n"
-        "void sub(double * __restrict__ a, int aLEN1, "
-        "double * __restrict__ b, int bLEN1, int bLEN2, int n){\n"
+        "void sub(double * __restrict__ a_ptr, int aLEN1, "
+        "double * __restrict__ b_ptr, int bLEN1, int bLEN2, int n){\n"
+        "  Kokkos::View<double*, Kokkos::LayoutLeft, "
+        "Kokkos::DefaultExecutionSpace::memory_space, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> a(a_ptr, aLEN1);\n"
+        "  Kokkos::View<double**, Kokkos::LayoutLeft, "
+        "Kokkos::DefaultExecutionSpace::memory_space, "
+        "Kokkos::MemoryTraits<Kokkos::Unmanaged>> b(b_ptr, bLEN1, bLEN2);\n"
         "  double tmp;\n"
-        "  tmp = b[(1 - 1) + (2 - 1) * bLEN1];\n"
-        "  a[(1 - 1)] = tmp;\n"
+        "  tmp = b(1 - 1,2 - 1);\n"
+        "  a(1 - 1) = tmp;\n"
         "}\n\n")
 
 
@@ -112,8 +124,8 @@ def test_kokkos_writer_parallel_for_single_loop(fortran_reader):
         "    double tmp;\n"
         "    for(i=1; i<=n; i+=1)\n"
         "    {\n"
-        "      tmp = (2.0 * b[(i - 1) + (j - 1) * bLEN1]);\n"
-        "      a[(i - 1) + (j - 1) * aLEN1] = (a[(i - 1) + (j - 1) * aLEN1] "
+        "      tmp = (2.0 * b(i - 1,j - 1));\n"
+        "      a(i - 1,j - 1) = (a(i - 1,j - 1) "
         "+ tmp);\n"
         "    }\n"
         "  });\n"
@@ -132,8 +144,8 @@ def test_kokkos_writer_parallel_for_collapse(fortran_reader):
         "Kokkos::Iterate::Left>>({1, 1}, "
         "{n + 1, m + 1}), KOKKOS_LAMBDA(const int i, const int j) {\n"
         "    double tmp;\n"
-        "    tmp = (2.0 * b[(i - 1) + (j - 1) * bLEN1]);\n"
-        "    a[(i - 1) + (j - 1) * aLEN1] = (a[(i - 1) + (j - 1) * aLEN1] "
+        "    tmp = (2.0 * b(i - 1,j - 1));\n"
+        "    a(i - 1,j - 1) = (a(i - 1,j - 1) "
         "+ tmp);\n"
         "  });\n"
         "  Kokkos::fence();\n" in code)
