@@ -131,6 +131,40 @@ Design decisions inside the writer, each needed for correct output:
 | Private scalars declared inside the lambda | `KOKKOS_LAMBDA` captures by value, so a captured scalar cannot be assigned to. |
 | `__restrict__` instead of `restrict` | `restrict` is not valid C++. |
 
+## What the "directive" node is (and is not)
+
+Kokkos has no directives: it is a C++ library and a parallel loop is a
+`Kokkos::parallel_for(...)` call with a lambda. `KokkosParallelForDirective` is
+not a pragma and never appears in the generated C++. "Directive" is PSyclone's
+own name for a PSyIR node that wraps a loop to mark it as a parallel region
+(`omp parallel do`, `acc kernels` and so on are all nodes of this kind). The
+Kokkos node reuses that kind of node, but it is written out as a function call.
+
+What it does:
+
+- **Marks the loop.** It records that a loop nest becomes a `parallel_for` and
+  how many nested loops are collapsed. Without a node in the tree, the writer
+  could not tell an offloaded loop from an ordinary one.
+- **Reuses the analysis.** Through `DataSharingAttributeMixin` it gets the
+  existing code that works out which scalars are private to each iteration. The
+  writer uses this to declare those scalars inside the lambda.
+
+When it is used, all at code-generation time:
+
+1. `KokkosLoopTrans().apply(loop)` in a transformation script wraps the loop in
+   the node, after the usual dependence checks.
+2. `KokkosWriter` finds the node while writing C++ and emits the
+   `Kokkos::parallel_for` call followed by `Kokkos::fence()`.
+
+The node does not exist at run time. Its `begin_string()` and `end_string()`
+(`kokkos parallel_for`) are only required by the `RegionDirective` base class and
+are only seen if the tree is written with `FortranWriter` (see Limitations).
+
+Dropping the node and letting `KokkosWriter` choose the loops itself would be
+smaller, but would lose the dependence checking and the script control over which
+loops are offloaded. It would also be the only kind of parallelism in PSyclone
+that does not follow the usual transformation, node and backend structure.
+
 ## Why this is the minimum
 
 The test applied was: *could any piece be removed or replaced by something
